@@ -3,6 +3,7 @@ import urllib.request, urllib.parse
 
 THRESHOLD = float(os.environ.get("THRESHOLD_PERCENT", "1"))
 STATE = "state.json"
+OZ = 31.1035
 
 def get(url):
     with urllib.request.urlopen(url, timeout=20) as r:
@@ -18,6 +19,11 @@ def send(text):
 price = float(get("https://api.gold-api.com/price/XAU")["price"])
 
 try:
+    egp = float(get("https://open.er-api.com/v6/latest/USD")["rates"]["EGP"])
+except Exception:
+    egp = None
+
+try:
     state = json.load(open(STATE))
 except FileNotFoundError:
     state = {}
@@ -28,7 +34,15 @@ if base is None:
 else:
     pct = (price - base) / base * 100
     if abs(pct) >= THRESHOLD:
-        send(f"الذهب {pct:+.2f}%\nالسعر الآن: {price:.2f}$ للأوقية\nالسابق: {base:.2f}$")
+        text = f"الذهب {pct:+.2f}%\nالأوقية: {price:.2f}$"
+        if egp:
+            g24 = price / OZ * egp
+            text += (
+                f"\nعيار 24: {g24:,.0f} ج/غرام"
+                f"\nعيار 21: {g24 * 21 / 24:,.0f} ج/غرام"
+                f"\n(سعر حسابي تقريبي)"
+            )
+        send(text)
         state["baseline"] = price
 
 state["date"] = datetime.date.today().isoformat()
