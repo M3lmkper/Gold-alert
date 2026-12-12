@@ -3,7 +3,11 @@ import urllib.request, urllib.parse
 
 THRESHOLD = float(os.environ.get("THRESHOLD_PERCENT", "1"))
 STATE = "state.json"
-OZ = 31.1035
+
+EG_URLS = [
+    "https://raw.githubusercontent.com/ahmedsalah7066-spec/egypt-gold-prices/main/data/latest.json",
+    "https://cdn.jsdelivr.net/gh/ahmedsalah7066-spec/egypt-gold-prices@main/data/latest.json",
+]
 
 def get(url):
     with urllib.request.urlopen(url, timeout=20) as r:
@@ -16,12 +20,21 @@ def send(text):
     ).encode()
     urllib.request.urlopen(url, data, timeout=20)
 
-price = float(get("https://api.gold-api.com/price/XAU")["price"])
+def egypt_prices():
+    """يرجع بيانات الصاغة المصرية، أو None إذا لم تتوفر سعرًا محليًا حقيقيًا."""
+    for url in EG_URLS:
+        try:
+            d = get(url)
+            if d.get("sourceType") != "local":
+                continue  # سعر عالمي محوّل، لا نريده
+            if not d.get("gold") or not d.get("goldSell"):
+                continue
+            return d
+        except Exception:
+            continue
+    return None
 
-try:
-    egp = float(get("https://open.er-api.com/v6/latest/USD")["rates"]["EGP"])
-except Exception:
-    egp = None
+price = float(get("https://api.gold-api.com/price/XAU")["price"])
 
 try:
     state = json.load(open(STATE))
@@ -35,13 +48,15 @@ else:
     pct = (price - base) / base * 100
     if abs(pct) >= THRESHOLD:
         text = f"الذهب {pct:+.2f}%\nالأوقية: {price:.2f}$"
-        if egp:
-            g24 = price / OZ * egp
-            text += (
-                f"\nعيار 24: {g24:,.0f} ج/غرام"
-                f"\nعيار 21: {g24 * 21 / 24:,.0f} ج/غرام"
-                f"\n(سعر حسابي تقريبي)"
-            )
+        eg = egypt_prices()
+        if eg:
+            text += "\n\nالجرام في مصر (بيع / شراء):"
+            for k in ("24", "21", "18"):
+                if k in eg["goldSell"] and k in eg["gold"]:
+                    text += f"\nعيار {k}: {eg['goldSell'][k]:,.0f} / {eg['gold'][k]:,.0f} ج"
+            text += f"\nالمصدر: {eg.get('source', 'iSagha')} — {eg.get('updatedAt', '')[:16].replace('T', ' ')}"
+        else:
+            text += "\n\nلم أجد سعر الجرام بالجنيه من مصدر مصري حاليًا."
         send(text)
         state["baseline"] = price
 
